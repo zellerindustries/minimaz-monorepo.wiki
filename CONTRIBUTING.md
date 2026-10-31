@@ -49,11 +49,24 @@ for that package, running its `__tests__/` files) — run these from inside the 
   to format manually.
 - TypeScript strict mode, NodeNext modules, named exports only (no default
   exports), `.js` extensions in relative imports.
-- JSDoc on every exported function.
+- JSDoc on every exported function (`@param` and `@returns`); ESLint enforces `jsdoc/require-jsdoc` and
+  `jsdoc/require-param` on exported functions in non-test source.
+- ESLint also rejects import cycles (`import-x/no-cycle`), nested ternaries, blocks nested deeper than 4
+  (`max-depth`), default exports (tool configs such as `eslint.config.mjs` and `vitest.config.ts` are exempt)
+  and unused `eslint-disable` directives. In tests, focused (`.only`) or disabled (`.skip`) tests and tests
+  without an assertion fail lint (`vitest/no-focused-tests`, `vitest/no-disabled-tests`,
+  `vitest/expect-expect`).
 - No new dependency without a clear reason — several packages (`@minimaz/css`,
   `@minimaz/js`, `@minimaz/json`) are deliberately dependency-free; see their
   design docs under `.claude/superpowers/specs/` for the reasoning if you're
   wondering whether a given package should stay that way.
+
+### Dependency audit overrides
+
+The root `package.json` pins `minimatch` to 11 (for `eslint` and `@typescript-eslint/typescript-estree`) and `glob`
+to 14 (for `rimraf`) through `overrides`, to clear dev-only `npm audit` advisories. Remove an override once the
+dependency ships a release that already uses the patched version. `eslint-plugin-import-x` still depends on
+`minimatch` 10, so two moderate dev-only audit findings remain.
 
 ## Before opening a pull request
 
@@ -61,9 +74,13 @@ Run the full validation gate locally — CI runs the same thing:
 
 ```bash
 npm run validate
-npm test
 npm run build
+npm test
 ```
+
+`npm run verify` runs all three in that order (the pre-push hook runs it). Tests read other packages' built
+`dist/`, so build before testing. `npm run verify:release` adds a changeset check and a `npm pack --dry-run` of
+every workspace, then `scripts/verify-packages.mjs` (every tarball has LICENSE and `dist/`, and no sources or tests).
 
 Keep PRs focused on one package or one concern where possible. If your change
 affects `.claude/status.md`'s "working today" / "in progress" / "planned"
@@ -96,14 +113,17 @@ grants broader write access).
 package/version tag — releases are no longer manually cut, but they are still
 created, just by the bot rather than by hand.
 
+After a Release run on `main`, `.github/workflows/wiki.yml` syncs `docs/` to the GitHub wiki
+(`scripts/wiki-sync.mjs`).
+
 Running `npm run version` locally (outside CI) requires a `GITHUB_TOKEN`
 environment variable, since the changelog generator queries the GitHub API
 for PR/commit links. Without one, it fails.
 
-The `NPM_TOKEN` secret is a Granular Access Token, which npm caps at a 90-day
-maximum lifetime — it needs periodic manual rotation (generate a new token on
-npmjs.com, update the GitHub repo secret) or `release.yml` will start failing
-to authenticate once it expires.
+`release.yml` publishes through npm trusted publishing (OIDC, `id-token: write`) — there is no
+`NPM_TOKEN` secret. Each published package must have a trusted publisher configured on npmjs.com
+(Settings → Trusted Publisher: GitHub Actions, repository `zellerindustries/minimaz-monorepo`, workflow
+`release.yml`), or the publish step fails with `ENEEDAUTH`/`E404`.
 
 ## Reporting bugs / requesting features
 
